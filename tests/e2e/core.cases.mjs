@@ -223,7 +223,9 @@ async function openSettings() {
   const settings = await env.context.newPage();
   await settings.setViewportSize({ width: 1100, height: 900 });
   await settings.goto(`chrome-extension://${env.extensionId}/options.html`);
-  await settings.locator("#sites-list").waitFor({ state: "attached" });
+  // The version line is filled in once the stored settings have been read; a
+  // click on a control before that is ignored.
+  await settings.locator("#version-line", { hasText: "·" }).waitFor({ state: "attached" });
   return settings;
 }
 const storedPreferences = () =>
