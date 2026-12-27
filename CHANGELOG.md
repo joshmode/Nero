@@ -3,6 +3,8 @@
 ## 2.1.0 - 2026-12-22
 
 ### Changed
+- The repository is now `joshmode/Nero`; the privacy, source and issue links
+  point there.
 - Removed the "Page surface / Text / Link / Muted" preview strip from the
   popup and settings; changes already show live on the page.
 - Darkr is now **Nero**, with a new crescent logo, icons and wordmark.

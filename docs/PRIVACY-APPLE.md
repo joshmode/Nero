@@ -69,7 +69,7 @@ Nero collects no personal information from anyone, including children.
 
 ## Open source
 
-The code that themes web pages is open source, so these statements can be verified: <https://github.com/joshmode/Darkr>
+The code that themes web pages is open source, so these statements can be verified: <https://github.com/joshmode/Nero>
 
 ## Changes to this policy
 
@@ -77,4 +77,4 @@ If Nero's data practices ever change — for example, if you are offered an opti
 
 ## Contact
 
-Questions about this policy: [joshua.lfc@proton.me](mailto:joshua.lfc@proton.me). You can also use the project's [GitHub issue tracker](https://github.com/joshmode/Darkr/issues); please do not include sensitive personal information in a public issue.
+Questions about this policy: [joshua.lfc@proton.me](mailto:joshua.lfc@proton.me). You can also use the project's [GitHub issue tracker](https://github.com/joshmode/Nero/issues); please do not include sensitive personal information in a public issue.
