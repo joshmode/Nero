@@ -159,11 +159,11 @@ will provide notice in the extension or its release notes where appropriate.
 ## Open source
 
 Nero's browser extension source code is public, so you can verify these
-statements yourself: <https://github.com/joshmode/Darkr>
+statements yourself: <https://github.com/joshmode/Nero>
 
 ## Contact
 
 Questions about this policy can be sent to
 [joshua.lfc@proton.me](mailto:joshua.lfc@proton.me). You can also use the
-project's [GitHub issue tracker](https://github.com/joshmode/Darkr/issues);
+project's [GitHub issue tracker](https://github.com/joshmode/Nero/issues);
 please do not include sensitive personal information in a public issue.

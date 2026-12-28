@@ -3380,14 +3380,13 @@ export class ThemeEngine {
 
   private processQueuedBatch(): void {
     // A large burst of new content (a page still loading) is themed where the
-    // user is looking first. That first batch is as large as the first pass, or
-    // the rest of what is in view shows the page's own dark text for some
-    // frames; everything after it is worked through a small batch at a time.
+    // user is looking first. That batch stretches to cover what is on screen, or
+    // the rest of it shows the page's own dark text for some frames.
     let size = BATCH_SIZE;
     if (this.prioritiseNext && this.queuedElements.size > BATCH_SIZE) {
       this.prioritiseNext = false;
       this.prioritiseViewport(BATCH_SIZE);
-      size = INITIAL_ELEMENT_BUDGET;
+      size = this.onScreenBatchSize();
     }
     if (this.toggled.size > 0 && this.state.tokens) {
       this.processToggles();
@@ -3409,6 +3408,28 @@ export class ThemeEngine {
     if (this.queuedElements.size > 0) {
       this.scheduleBatchWork();
     }
+  }
+
+  /**
+   * How far down the queue the elements on screen reach: at least one batch,
+   * at most as many as the first pass takes. Content added below the fold, as
+   * a long page parses, keeps the small batch.
+   */
+  private onScreenBatchSize(): number {
+    const height = this.win.innerHeight || 800;
+    let position = 0;
+    let last = 0;
+    for (const element of this.queuedElements) {
+      position += 1;
+      const rect = element.getBoundingClientRect();
+      if (rect.height > 0 && rect.bottom > 0 && rect.top < height) {
+        last = position;
+      }
+      if (position >= INITIAL_ELEMENT_BUDGET) {
+        break;
+      }
+    }
+    return Math.max(BATCH_SIZE, last);
   }
 
   private scheduleIdleWork(): void {
