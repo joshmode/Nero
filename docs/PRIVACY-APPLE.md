@@ -30,7 +30,8 @@ The app does not ask for, read or store your personal information, and it does n
 When you enable Nero in Safari, it can theme the websites you allow it to run on. It uses that access only to:
 
 1. read the colors a page's own styles define (computed styles), and
-2. apply a color theme by adding a style sheet and small Nero-specific attributes to page elements.
+2. apply a color theme by adding a style sheet and small Nero-specific attributes to page elements, and
+3. in Dark mode, look at the pixels of small logos and icons already on the page, to tell whether they would vanish on a dark background. It uses only the copy Safari already holds, requests nothing, and keeps nothing.
 
 Nero **does not read, copy, store or transmit** page text, form entries, passwords, cookies, messages, photos or any other page content. It loads no remote code and contains no third-party code at runtime. Pausing Nero, turning it off for a site, or removing the extension removes everything Nero added to the page.
 

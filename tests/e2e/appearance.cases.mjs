@@ -24,6 +24,16 @@ const svg = (shapes) => [
 ];
 inlinePages["/art-black.svg"] = svg('<rect x="10" y="10" width="90" height="20" fill="#111"/>');
 inlinePages["/art-red.svg"] = svg('<rect x="10" y="10" width="90" height="20" fill="#d33"/>');
+const kept = svg('<rect x="10" y="10" width="90" height="20" fill="#000"/>');
+inlinePages["/art-icon.svg"] = [...kept, { "cache-control": "max-age=600" }];
+/** An icon the browser may not keep: reading it would take a second request. */
+let onceRequests = 0;
+Object.defineProperty(inlinePages, "/art-once.svg", {
+  get() {
+    onceRequests += 1;
+    return [...kept, { "cache-control": "no-store" }];
+  },
+});
 inlinePages["/art-boxed.svg"] = svg('<rect width="120" height="40" fill="#111"/>');
 
 inlinePages["/buttons"] = html(
@@ -48,11 +58,12 @@ inlinePages["/gradients"] = html(
 const artPage = () =>
   html(
     `header{background:#fff;padding:8px}#dark{background:#222;padding:8px}
-.icon{display:inline-block;width:120px;height:40px;background:url(/art-black.svg) no-repeat;text-indent:-9999px;overflow:hidden}
+.icon,.once{display:inline-block;width:120px;height:40px;background:url(/art-icon.svg) no-repeat;text-indent:-9999px;overflow:hidden}
+.once{background-image:url(/art-once.svg)}
 #dim{filter:grayscale(1)}`,
     `<header><img id="black" src="/art-black.svg" alt=""><img id="red" src="/art-red.svg" alt="">
 <img id="boxed" src="/art-boxed.svg" alt=""><img id="dim" src="/art-black.svg" alt="">
-<a class="icon" id="icon">Home</a>
+<a class="icon" id="icon">Home</a><a class="once" id="once">Feed</a>
 <img id="remote" class="site-logo" src="${env.altOrigin}/art-black.svg" alt="">
 <img id="remotephoto" src="${env.altOrigin}/art-red.svg" alt=""></header>
 <div id="dark"><img id="remoteondark" class="logo" src="${env.altOrigin}/art-red.svg" alt=""></div>`,
@@ -126,6 +137,10 @@ test("[A-04] black artwork is turned light, and an unreadable logo gets its surf
       message: "the black background icon to be turned",
     },
   );
+  assert.equal(await filter("#once"), "none");
+  assert.equal(onceRequests, 1, "Nero asked the server for a picture again");
+  // The browser notes the one cache-only look that found nothing.
+  env.errors = env.errors.filter((message) => !message.includes("ERR_CACHE_MISS"));
   await poll(
     () => backing("#remote"),
     (value) => value === "rgb(232, 230, 227)",

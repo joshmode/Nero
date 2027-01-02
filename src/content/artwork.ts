@@ -235,26 +235,46 @@ export class Artwork {
       this.decide(element, known);
       return;
     }
-    // Only a picture the page already has: asking for any other would be a
-    // request the page did not make.
-    const held =
-      source.startsWith("data:") ||
-      (new URL(source, element.baseURI).origin === this.win.location.origin &&
-        this.win.performance.getEntriesByName(source).length > 0);
-    if (!held) {
-      this.decide(element, "unreadable");
+    if (source.startsWith("data:")) {
+      this.probe(element, source, source);
       return;
     }
-    const probe = new this.win.Image();
-    probe.onload = () => {
+    // Only from the browser's cache: asking the server again would be a request
+    // the page did not make.
+    this.win
+      .fetch(source, { cache: "only-if-cached", mode: "same-origin" })
+      .then((response) => (response.ok ? response.blob() : Promise.reject(response.status)))
+      .then((blob) => {
+        const copy = URL.createObjectURL(blob);
+        this.probe(element, source, copy, () => URL.revokeObjectURL(copy));
+      })
+      // Another origin, or not kept by the browser.
+      .catch(() => this.decide(element, "unreadable"));
+  }
+
+  /** Reads the background picture of `element` from `address`, a copy that needs no request. */
+  private probe(element: Element, source: string, address: string, done?: () => void): void {
+    const picture = new this.win.Image();
+    picture.onload = () => {
       if (element.isConnected) {
         this.decide(
           element,
-          this.read(source, probe, probe.naturalWidth || SAMPLE, probe.naturalHeight || SAMPLE),
+          this.read(
+            source,
+            picture,
+            picture.naturalWidth || SAMPLE,
+            picture.naturalHeight || SAMPLE,
+          ),
         );
       }
+      done?.();
     };
-    probe.src = source;
+    // The page's policy does not allow the copy.
+    picture.onerror = () => {
+      this.decide(element, "unreadable");
+      done?.();
+    };
+    picture.src = address;
   }
 
   private read(source: string, picture: CanvasImageSource, width: number, height: number): Verdict {
