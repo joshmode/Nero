@@ -144,7 +144,7 @@
     "description": "UI text on the popup page."
   },
   "popupCool": {
-    "message": "Fría",
+    "message": "Frío",
     "description": "UI text on the popup page."
   },
   "popupAVisualReadingAdjustment": {
@@ -312,7 +312,7 @@
     "description": "UI text on the options page."
   },
   "optionsDefaultsApplyToSites": {
-    "message": "Los valores predeterminados se aplican a los sitios sin una regla guardada. Los valores son porcentajes; la calidez es un ajuste visual, no una reducción medida de la luz azul.",
+    "message": "Los valores predeterminados se aplican a los sitios sin una regla guardada. La calidez es un ajuste visual, no una reducción medida de la luz azul.",
     "description": "UI text on the options page."
   },
   "optionsPerSitePreferences": {

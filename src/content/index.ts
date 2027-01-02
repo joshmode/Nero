@@ -17,6 +17,9 @@ import { NeroSheet } from "./sheet";
 import { removeLeftovers, TAKEOVER_EVENT } from "./takeover";
 import { ThemeEngine } from "./theme-engine";
 
+/** A page that keeps faking a hand-over is left alone after this many. */
+const REVIVAL_LIMIT = 3;
+
 declare global {
   interface Window {
     /** Present once a content script runs in this isolated world. */
@@ -26,7 +29,9 @@ declare global {
 
 if (!window.__NERO_INSTANCE__?.alive()) {
   const browser = getBrowserApi();
-  const engine = new ThemeEngine();
+  let engine = new ThemeEngine();
+  // Times this instance has come back from a hand-over no successor sent.
+  let revivals = 0;
   let currentConfig: ThemeConfig | null = null;
   let currentOverrideNativeDark = false;
   let livePreviewTimer: number | null = null;
@@ -316,6 +321,7 @@ if (!window.__NERO_INSTANCE__?.alive()) {
         active: engine.status.active,
         refused: engine.status.refused,
         systemDark: isSystemDark(),
+        frames: document.querySelector("iframe, frame, embed, object") !== null,
       };
       sendResponse(status);
       return false;
@@ -368,6 +374,34 @@ if (!window.__NERO_INSTANCE__?.alive()) {
     }
     engine.abandon();
     stop();
+    // A page can send this event too. A script that was really replaced has
+    // lost its extension; one that can still reach it was not.
+    if (browser?.runtime.id && revivals < REVIVAL_LIMIT) {
+      browser.runtime
+        .sendMessage<{ ok?: boolean } | undefined>({ type: "nero:ping" })
+        .then((reply) => {
+          if (reply?.ok && orphaned) {
+            revive();
+          }
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  function revive(): void {
+    revivals += 1;
+    orphaned = false;
+    claimed = false;
+    reportedState = "";
+    engine = new ThemeEngine();
+    watchForSuccessor();
+    void applyResolvedPreferences().catch(() => undefined);
+  }
+
+  function watchForSuccessor(): void {
+    document.addEventListener(TAKEOVER_EVENT, yieldToSuccessor);
+    document.addEventListener("visibilitychange", teardownIfOrphaned);
+    window.addEventListener("focus", teardownIfOrphaned);
   }
 
   function stop(): void {
@@ -396,13 +430,9 @@ if (!window.__NERO_INSTANCE__?.alive()) {
     document.removeEventListener(TAKEOVER_EVENT, yieldToSuccessor);
     document.dispatchEvent(new Event(TAKEOVER_EVENT));
     document.addEventListener(TAKEOVER_EVENT, yieldToSuccessor);
-    if (removeLeftovers(document)) {
-      engine.guardAgainstLegacy();
-    }
+    removeLeftovers(document);
   }
-  document.addEventListener(TAKEOVER_EVENT, yieldToSuccessor);
-  document.addEventListener("visibilitychange", teardownIfOrphaned);
-  window.addEventListener("focus", teardownIfOrphaned);
+  watchForSuccessor();
 
   window.addEventListener("pagehide", () => engine.suspend(), { passive: true });
 

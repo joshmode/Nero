@@ -75,7 +75,11 @@ const SHARED_HOSTING_SUFFIXES = new Set(
   trafficmanager.net sharepoint.com cloudfront.net s3.amazonaws.com elasticbeanstalk.com elb.amazonaws.com
   amplifyapp.com awsapprunner.com on.aws blogspot.com wordpress.com tumblr.com
   wixsite.com weebly.com myshopify.com webflow.io framer.website framer.app
-  notion.site carrd.co atlassian.net zendesk.com`.split(/\s+/),
+  notion.site carrd.co atlassian.net zendesk.com
+  gitbook.io github.dev app.github.dev pythonanywhere.com hashnode.dev substack.com medium.com
+  ghost.io typepad.com livejournal.com itch.io squarespace.com bubbleapps.io lovable.app
+  supabase.co koyeb.app ondigitalocean.app digitaloceanspaces.com ngrok.dev duckdns.org
+  ddns.net dyndns.org`.split(/\s+/),
 );
 
 /** A shared suffix, or a domain that contains one (amazonaws.com holds s3.amazonaws.com). */

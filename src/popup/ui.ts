@@ -263,7 +263,9 @@ function renderStatus(): void {
 
   // Inherited from a parent rule that includes subdomains, as the page applies it.
   const skipFrames = matchSiteRule(preferences, app.hostname)?.skipFrames === true;
-  const showFrames = canChangePage && resolved.enabled;
+  // Only a page that embeds something has anything to leave alone.
+  const showFrames =
+    canChangePage && resolved.enabled && (skipFrames || Boolean(app.pageStatus?.frames));
   view.framesRow.hidden = !showFrames;
   view.framesHint.hidden = !showFrames;
   view.framesToggle.setAttribute("aria-checked", String(skipFrames));

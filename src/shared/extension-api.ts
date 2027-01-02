@@ -1,7 +1,7 @@
 import type { ThemeConfig } from "./types";
 
 export interface RuntimeMessage {
-  type: "nero:preview" | "nero:get-status" | "nero:get-top-host" | "nero:state";
+  type: "nero:preview" | "nero:get-status" | "nero:get-top-host" | "nero:state" | "nero:ping";
   config?: ThemeConfig;
   /** For nero:state: what the toolbar should show for the sending tab. */
   state?: PageState;
@@ -28,6 +28,8 @@ export interface ContentStatus {
   refused?: boolean;
   /** Whether the page's system appearance is dark (absent from older scripts). */
   systemDark?: boolean;
+  /** Whether the page embeds documents of its own. */
+  frames?: boolean;
 }
 
 export interface BrowserApi {

@@ -1,7 +1,6 @@
 import { buildThemeTokens, themeVariables, type ThemeTokens } from "../shared/theme";
 import { ElementRecords } from "./records";
 import { NeroSheet } from "./sheet";
-import { LEGACY_STYLE_SELECTOR, removeLegacyRootClasses } from "./takeover";
 import { MEDIA_SELECTOR, VIEWER_SELECTOR, pictureContainer } from "./regions";
 import { layoutLabels, outermostSvg } from "./svg";
 import { MAX_EDITOR_ELEMENTS, editorSelector } from "./editor-styles";
@@ -921,8 +920,6 @@ export class ThemeEngine {
   private removalsSincePrune = 0;
   /** Set by abandon(): another instance owns the page, so never write again. */
   private abandoned = false;
-  /** A 2.0.0 script is still running here and may put its own marks back. */
-  private legacyGuard = false;
   /** Inspected elements whose author colors must be re-read before styling. */
   private readonly resampleQueue = new Set<Element>();
   /** Targets of class / ARIA toggles seen since the last frame. */
@@ -1160,9 +1157,6 @@ export class ThemeEngine {
               redetect = true;
             }
           } else {
-            if (this.legacyGuard && record.attributeName === "class") {
-              removeLegacyRootClasses(this.doc.documentElement);
-            }
             redetect = true;
           }
         }
@@ -1240,9 +1234,6 @@ export class ThemeEngine {
   }
 
   private healRoot(): void {
-    if (this.legacyGuard) {
-      this.removeLegacyMarks();
-    }
     const tokens = this.state.tokens;
     if (!tokens || this.desiredRootValue === null || this.lifted) {
       return;
@@ -1411,23 +1402,6 @@ export class ThemeEngine {
     this.queuedElements.clear();
     this.resampleQueue.clear();
     this.abandoned = true;
-  }
-
-  /**
-   * A legacy (Darkr) script cannot be told to stop. Keep removing the stylesheet and root classes
-   * it may re-create (its element marks do nothing without them).
-   */
-  guardAgainstLegacy(): void {
-    this.legacyGuard = true;
-  }
-
-  private removeLegacyMarks(): void {
-    removeLegacyRootClasses(this.doc.documentElement);
-    for (const style of this.doc.querySelectorAll(`style#${STYLE_ID}, ${LEGACY_STYLE_SELECTOR}`)) {
-      if (style !== this.style?.node) {
-        style.remove();
-      }
-    }
   }
 
   /** Stop observers during navigation teardown; data is restored on next load. */

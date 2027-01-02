@@ -175,3 +175,26 @@ test("[A-04] black artwork is turned light, and an unreadable logo gets its surf
     "no marks left behind",
   );
 });
+
+test("[A-05] a hand-over the page fakes does not switch Nero off", async () => {
+  const page = await newPage("/buttons");
+  await settle(page);
+  await page.evaluate(() => document.dispatchEvent(new Event("nero:takeover")));
+  await poll(
+    () =>
+      page.evaluate(
+        () =>
+          document.querySelectorAll("#nero-theme-styles").length === 1 &&
+          document.querySelector("#primary").hasAttribute("data-nero"),
+      ),
+    Boolean,
+    { message: "Nero to come back" },
+  );
+  // It still follows the settings.
+  await setPreferences({ enabled: false });
+  await poll(
+    () => page.evaluate(() => document.querySelectorAll("[data-nero]").length),
+    (marks) => marks === 0,
+    { message: "Nero to switch off when asked" },
+  );
+});
