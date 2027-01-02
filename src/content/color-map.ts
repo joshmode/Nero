@@ -155,7 +155,7 @@ export function mapFillColor(original: Rgba, tokens: ThemeTokens): string {
     return mapSurfaceColor(original, tokens);
   }
   const neutral = rgbToHsl(original).s < 0.14;
-  const apart = neutral ? 1.7 : 2.2;
+  const apart = neutral ? 2 : 2.2;
   // Bright enough to stand out from the page, dark enough for the label.
   const most = (relativeLuminance(tokens.text) + 0.05) / 4.6 - 0.05;
   const least = Math.min(most, apart * (relativeLuminance(tokens.background) + 0.05) - 0.05);
