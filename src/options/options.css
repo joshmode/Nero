@@ -531,6 +531,13 @@ button.status-chip {
   flex-wrap: wrap;
 }
 
+/* The card-style rule above the version is for cards, not this footer. */
+.settings-footer .version-line {
+  margin: 0 !important;
+  padding: 0;
+  border: 0;
+}
+
 @media (max-width: 560px) {
   .undo-bar {
     right: 14px;

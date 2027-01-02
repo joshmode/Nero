@@ -54,6 +54,10 @@ content script processes the current page's hostname, page structure, and
 computed styles in your browser. When you open the Nero popup, Nero reads the
 active tab's URL to show controls for that site.
 
+In Dark mode Nero also looks at the pixels of small logos and icons already on
+the page, to tell whether they would vanish on a dark background. It uses only
+the copy your browser already holds and requests nothing.
+
 This processing happens locally and temporarily. Nero does not copy, retain,
 or transmit page text, form values, passwords, files, images, browsing history,
 or other page content. A hostname remains in local extension storage only if

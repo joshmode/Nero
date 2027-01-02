@@ -27,3 +27,4 @@ await import("./e2e/review.cases.mjs");
 await import("./e2e/launch.cases.mjs");
 await import("./e2e/webkit-behaviour.cases.mjs");
 await import("./e2e/readiness.cases.mjs");
+await import("./e2e/appearance.cases.mjs");

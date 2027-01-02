@@ -7,54 +7,13 @@
  */
 export const TAKEOVER_EVENT = "nero:takeover";
 
-/**
- * Earlier builds shipped as "Darkr" and used the `darkr` prefix. Version 2.0.0
- * also marked the root with classes and elements with extra attributes. Any of
- * these comes from a script that does not listen for TAKEOVER_EVENT, so it is
- * treated as legacy: it cannot be told to stop and may write its marks again.
- */
-const LEGACY = "darkr";
-const LEGACY_ROOT_CLASSES = [`${LEGACY}-active`, `${LEGACY}-semantic`, `${LEGACY}-grayscale`];
-const LEGACY_ELEMENT_ATTRIBUTES = [
-  `data-${LEGACY}`,
-  `data-${LEGACY}-shadow`,
-  `data-${LEGACY}-surface`,
-  `data-${LEGACY}-text`,
-  `data-${LEGACY}-border`,
-];
-const LEGACY_ELEMENT_VARIABLES = [
-  `--${LEGACY}-element-surface`,
-  `--${LEGACY}-element-text`,
-  `--${LEGACY}-element-border`,
-];
+const ELEMENT_SELECTOR = "[data-nero], [data-nero-shadow]";
 
-const stylesFor = (prefix: string): string =>
-  `#${prefix}-theme-styles, #${prefix}-prepaint, style[data-${prefix}-shadow-style], style[data-${prefix}-ignore][id^='${prefix}-']`;
-
-/** Style sheets a legacy script inserts; it may re-create them until the tab reloads. */
-export const LEGACY_STYLE_SELECTOR = stylesFor(LEGACY);
-
-const ELEMENT_SELECTOR = ["data-nero", "data-nero-shadow", ...LEGACY_ELEMENT_ATTRIBUTES]
-  .map((name) => `[${name}]`)
-  .join(",");
-
-const STYLE_SELECTOR = `${stylesFor("nero")}, ${LEGACY_STYLE_SELECTOR}`;
-
-export function removeLegacyRootClasses(root: Element): void {
-  for (const name of LEGACY_ROOT_CLASSES) {
-    if (root.classList.contains(name)) {
-      root.classList.remove(name);
-    }
-  }
-  if (root.getAttribute("class") === "") {
-    root.removeAttribute("class");
-  }
-}
+const STYLE_SELECTOR =
+  "#nero-theme-styles, #nero-prepaint, style[data-nero-shadow-style], style[data-nero-ignore][id^='nero-']";
 
 function removeRootVariables(root: HTMLElement): void {
-  const names = Array.from(root.style).filter(
-    (name) => name.startsWith("--nero-") || name.startsWith(`--${LEGACY}-`),
-  );
+  const names = Array.from(root.style).filter((name) => name.startsWith("--nero-"));
   for (const name of names) {
     root.style.removeProperty(name);
   }
@@ -63,58 +22,30 @@ function removeRootVariables(root: HTMLElement): void {
   }
 }
 
-function cleanElement(element: Element): void {
-  element.removeAttribute("data-nero");
-  element.removeAttribute("data-nero-shadow");
-  for (const name of LEGACY_ELEMENT_ATTRIBUTES) {
-    element.removeAttribute(name);
-  }
-  const style = (element as HTMLElement).style;
-  if (style?.length) {
-    for (const name of LEGACY_ELEMENT_VARIABLES) {
-      style.removeProperty(name);
-    }
-    if (element.getAttribute("style") === "") {
-      element.removeAttribute("style");
-    }
-  }
-}
-
 function sweep(scope: Document | ShadowRoot): void {
   for (const element of scope.querySelectorAll(STYLE_SELECTOR)) {
     element.remove();
   }
   for (const element of scope.querySelectorAll(ELEMENT_SELECTOR)) {
-    cleanElement(element);
+    element.removeAttribute("data-nero");
+    element.removeAttribute("data-nero-shadow");
   }
 }
 
 /**
  * Removes every mark an earlier content script left in the document. Call only
  * after that script has been told to stop, and before reading any page colour.
- * Returns true when the leftovers came from a legacy (Darkr) script, which
- * cannot be told to stop and may write them again.
  */
-export function removeLeftovers(doc: Document): boolean {
+export function removeLeftovers(doc: Document): void {
   const root = doc.documentElement;
-  const legacy =
-    LEGACY_ROOT_CLASSES.some((name) => root.classList.contains(name)) ||
-    root.hasAttribute(`data-${LEGACY}`) ||
-    doc.querySelector(
-      `${LEGACY_STYLE_SELECTOR},${LEGACY_ELEMENT_ATTRIBUTES.map((name) => `[${name}]`).join(",")}`,
-    ) !== null;
   const found =
-    legacy ||
     root.hasAttribute("data-nero") ||
     doc.querySelector(`${STYLE_SELECTOR},${ELEMENT_SELECTOR}`) !== null;
   if (!found) {
-    return false;
+    return;
   }
-  removeLegacyRootClasses(root);
-  for (const prefix of ["nero", LEGACY]) {
-    root.removeAttribute(`data-${prefix}`);
-    root.removeAttribute(`data-${prefix}-designmode`);
-  }
+  root.removeAttribute("data-nero");
+  root.removeAttribute("data-nero-designmode");
   removeRootVariables(root);
   sweep(doc);
   // Shadow trees are invisible to the queries above.
@@ -126,5 +57,4 @@ export function removeLeftovers(doc: Document): boolean {
       hosts.push(...shadow.querySelectorAll("*"));
     }
   }
-  return legacy;
 }

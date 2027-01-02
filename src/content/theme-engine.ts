@@ -1,10 +1,10 @@
 import { buildThemeTokens, themeVariables, type ThemeTokens } from "../shared/theme";
 import { ElementRecords } from "./records";
 import { NeroSheet } from "./sheet";
-import { LEGACY_STYLE_SELECTOR, removeLegacyRootClasses } from "./takeover";
 import { MEDIA_SELECTOR, VIEWER_SELECTOR, pictureContainer } from "./regions";
 import { layoutLabels, outermostSvg } from "./svg";
 import { MAX_EDITOR_ELEMENTS, editorSelector } from "./editor-styles";
+import { Artwork, BACKING_TOKEN, LIFT_TOKEN } from "./artwork";
 import {
   type StateRule,
   collectCurrentColorSelectors,
@@ -20,7 +20,13 @@ import {
   fixedSurface,
 } from "./palette";
 import type { ThemeConfig } from "../shared/types";
-import { opaqueColor, parseColorOrNull } from "./color-map";
+import {
+  colorsIn,
+  isFilledColor,
+  isLightGradient,
+  opaqueColor,
+  parseColorOrNull,
+} from "./color-map";
 import {
   contrastRatio,
   isPainted,
@@ -192,6 +198,16 @@ const SKIP_SUBTREES = new Set([
   "MATH",
 ]);
 
+/** Elements whose background is what makes them a button. */
+const BUTTON_SELECTOR =
+  'button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"], a[class*="btn"], a[class*="button"]';
+/** Fields whose edge is what makes them findable. */
+const FIELD_SELECTOR =
+  'select, textarea, input:not([type="button"], [type="submit"], [type="reset"], [type="image"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"])';
+
+/** The label assumed on a hover fill whose rule does not set one. */
+const WHITE_LABEL: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+
 /** Controls whose text colour is not a text colour at all. */
 const NON_TEXT_CONTROL_SELECTOR = "progress, meter";
 /** Form controls have no text node of their own but still show text. */
@@ -199,6 +215,10 @@ const FORM_TEXT_CONTROL_SELECTOR = "input, textarea, select, option, optgroup";
 const SKIP_TEXT_INSIDE = ".monaco-editor, .CodeMirror, .cm-editor, .ace_editor";
 
 interface InspectedElement {
+  /** A light gradient this element paints, to be darkened stop by stop. */
+  gradient: string | null;
+  button: boolean;
+  field: boolean;
   /** Marks added after a hover or focus, kept across restyles. */
   keep?: string[];
   /** An inline `!important` text colour: no rule can outrank it. */
@@ -524,11 +544,10 @@ function hasBorderStyle(value: string): boolean {
   return value !== "none" && value !== "hidden";
 }
 
-/** Every colour in a computed value; computed styles keep oklch(), lab(), color() … as written. */
-function colorsIn(value: string): Rgba[] {
-  return (value.match(/\b(?:rgba?|oklab|oklch|lab|lch|color)\([^()]*\)/g) ?? [])
-    .map((color) => parseColorOrNull(color))
-    .filter((color): color is Rgba => color !== null);
+/** A gradient clipped to the letters is the text colour, not a surface. */
+function clipsToText(style: CSSStyleDeclaration): boolean {
+  const clip = `${style.backgroundClip ?? ""} ${style.getPropertyValue("-webkit-background-clip")}`;
+  return clip.includes("text");
 }
 
 /** Mean of the colour stops in a computed gradient `background-image`. */
@@ -547,6 +566,12 @@ function gradientColor(value: string, minimumAlpha = 0): Rgb | null {
   const mean = (channel: "r" | "g" | "b") =>
     stops.reduce((sum, color) => sum + color[channel], 0) / stops.length;
   return { r: mean("r"), g: mean("g"), b: mean("b") };
+}
+
+/** How much of what is behind a gradient it covers, on average. */
+function gradientAlpha(value: string): number {
+  const colors = colorsIn(value);
+  return colors.reduce((sum, color) => sum + color.a, 0) / Math.max(1, colors.length);
 }
 
 function isBlended(samples: InspectedElement["samples"]): boolean {
@@ -695,6 +720,12 @@ function tokensWithout(element: Element, token: string): string[] {
     .filter((mark) => mark && mark !== token);
 }
 
+/** Black artwork turned light, and logos that cannot be read given a backing. */
+function artworkCss(scope: string): string {
+  return `${scope} [${ELEMENT_ATTRIBUTE}~="${LIFT_TOKEN}"] { filter: invert(1) hue-rotate(180deg) !important; }
+${scope} [${ELEMENT_ATTRIBUTE}~="${BACKING_TOKEN}"] { background-color: #e8e6e3 !important; }`;
+}
+
 function buildDocumentCss(tokens: ThemeTokens): string {
   const variables = Object.entries(themeVariables(tokens))
     .map(([name, value]) => `${name}: ${value};`)
@@ -760,6 +791,7 @@ ${SEMANTIC_ROOT} :where(input, textarea):-webkit-autofill {
 ${SEMANTIC_ROOT} dialog::backdrop {
   background: rgb(0 0 0 / 62%) !important;
 }
+${tokens.scheme === "dark" ? artworkCss(SEMANTIC_ROOT) : ""}
 /* Deliberately no ::selection rule. PDF text layers (PDF.js, LMS document
    viewers) are transparent text over a painted page and rely on their own
    translucent, colourless highlight; forcing a selection colour painted the
@@ -783,7 +815,7 @@ ${GRAYSCALE_ROOT} {
 `;
 }
 
-function buildShadowCss(): string {
+function buildShadowCss(dark = false): string {
   return `@media screen {
 :host {
   color: var(--nero-text, #f4f1ea);
@@ -793,6 +825,7 @@ ${layered(`@media screen {
 :host [${ELEMENT_ATTRIBUTE}~="${NO_SHADOW_TOKEN}"] { text-shadow: none !important; }
 :host [${ELEMENT_ATTRIBUTE}~="${FILL_TOKEN}"] { -webkit-text-fill-color: currentcolor !important; }
 :host :where([${ELEMENT_ATTRIBUTE}~="${PINNED_TOKEN}"] *) { -webkit-text-fill-color: currentcolor !important; }
+${dark ? artworkCss(":host") : ""}
 }`)}
 `;
 }
@@ -848,7 +881,9 @@ export class ThemeEngine {
       this.sheetArrived(target);
     } else if (target?.localName === "img") {
       this.pendingMedia.add(target);
+      this.artwork.add(target, true);
       this.scheduleBatchWork();
+      this.scheduleArtwork();
     }
   };
   /**
@@ -885,8 +920,6 @@ export class ThemeEngine {
   private removalsSincePrune = 0;
   /** Set by abandon(): another instance owns the page, so never write again. */
   private abandoned = false;
-  /** A 2.0.0 script is still running here and may put its own marks back. */
-  private legacyGuard = false;
   /** Inspected elements whose author colors must be re-read before styling. */
   private readonly resampleQueue = new Set<Element>();
   /** Targets of class / ARIA toggles seen since the last frame. */
@@ -907,6 +940,8 @@ export class ThemeEngine {
   private drawings = new WeakMap<Element, boolean>();
   /** Canvases and images not yet checked for a picture container. */
   private readonly pendingMedia = new Set<Element>();
+  private readonly artwork: Artwork;
+  private artworkTimer: number | null = null;
   private state: EngineState = {
     config: null,
     overrideNativeDark: false,
@@ -918,6 +953,10 @@ export class ThemeEngine {
   constructor(doc: Document = document, win: Window = window) {
     this.doc = doc;
     this.win = win as IdleWindow;
+    this.artwork = new Artwork(this.win, {
+      behind: (element) => this.behindArtwork(element),
+      mark: (element) => this.markArtwork(element),
+    });
     this.palette.onAdd = (entry) => this.appendPaletteRule(entry);
     this.palette.boost = SUPPORTS_LAYERS ? "" : ":not(#\\#):not(#\\#)";
   }
@@ -1027,12 +1066,16 @@ export class ThemeEngine {
 
     if (isSemantic) {
       this.restyleExistingElements(wasSemantic && sameScheme);
-      if (this.inspections.size === 0) {
+      if (this.inspections.empty) {
         this.inspectInitialPage();
       }
     }
 
     this.installStyle(tokens);
+    if (!sameScheme) {
+      this.artwork.recheck();
+    }
+    this.scheduleArtwork();
     this.desiredRootValue = isSemantic ? SEMANTIC_VALUE : GRAYSCALE_VALUE;
     root.setAttribute(ROOT_ATTRIBUTE, this.desiredRootValue);
     root.toggleAttribute(DESIGN_MODE_ATTRIBUTE, this.doc.designMode === "on");
@@ -1114,9 +1157,6 @@ export class ThemeEngine {
               redetect = true;
             }
           } else {
-            if (this.legacyGuard && record.attributeName === "class") {
-              removeLegacyRootClasses(this.doc.documentElement);
-            }
             redetect = true;
           }
         }
@@ -1194,9 +1234,6 @@ export class ThemeEngine {
   }
 
   private healRoot(): void {
-    if (this.legacyGuard) {
-      this.removeLegacyMarks();
-    }
     const tokens = this.state.tokens;
     if (!tokens || this.desiredRootValue === null || this.lifted) {
       return;
@@ -1361,26 +1398,10 @@ export class ThemeEngine {
     this.desiredRootValue = null;
     this.state = { ...this.state, config: null, tokens: null, hasApplied: false };
     this.inspections.clear();
+    this.artwork.clear();
     this.queuedElements.clear();
     this.resampleQueue.clear();
     this.abandoned = true;
-  }
-
-  /**
-   * A legacy (Darkr) script cannot be told to stop. Keep removing the stylesheet and root classes
-   * it may re-create (its element marks do nothing without them).
-   */
-  guardAgainstLegacy(): void {
-    this.legacyGuard = true;
-  }
-
-  private removeLegacyMarks(): void {
-    removeLegacyRootClasses(this.doc.documentElement);
-    for (const style of this.doc.querySelectorAll(`style#${STYLE_ID}, ${LEGACY_STYLE_SELECTOR}`)) {
-      if (style !== this.style?.node) {
-        style.remove();
-      }
-    }
   }
 
   /** Stop observers during navigation teardown; data is restored on next load. */
@@ -1427,7 +1448,7 @@ export class ThemeEngine {
       this.state.tokens &&
       !(this.state.nativeDark && !overrideNativeDark) &&
       config.mode !== "grayscale" &&
-      this.inspections.size > 0 &&
+      !this.inspections.empty &&
       !this.abandoned
     ) {
       // Geometry first, while the layout is still clean: reading the author's
@@ -1668,7 +1689,10 @@ export class ThemeEngine {
     if (
       this.lifted ||
       this.desiredRootValue !== SEMANTIC_VALUE ||
-      (event.type !== "dragstart" && (!selection || selection.isCollapsed))
+      !selection ||
+      selection.isCollapsed ||
+      // Dragging a card, a link or a picture is not dragging the selection.
+      (event.type === "dragstart" && !selection.getRangeAt(0).intersectsNode(event.target as Node))
     ) {
       return;
     }
@@ -1933,7 +1957,12 @@ export class ThemeEngine {
     const body: string[] = [];
     let surface = PAGE_SURFACE;
     if (rule.background) {
-      const entry = this.palette.quiet("s", rule.background);
+      const filled = isFilledColor(
+        rule.background,
+        rule.text ?? WHITE_LABEL,
+        rule.selectors.some((selector) => /btn|button/i.test(selector)),
+      );
+      const entry = this.palette.quiet("s", rule.background, PAGE_SURFACE, filled);
       body.push(`${select(KEEP_SURFACE_TOKEN)} { background-color: ${entry.value} !important; }`);
       surface = `e${entry.id}`;
     }
@@ -1954,7 +1983,7 @@ export class ThemeEngine {
     const states = (this.shadowStates.get(root)?.rules ?? [])
       .map((rule) => this.stateRuleCss(rule, ":host"))
       .join("\n");
-    return `${buildShadowCss()}${this.paletteCss(":host")}\n${layered(states)}`;
+    return `${buildShadowCss(this.state.tokens?.scheme === "dark")}${this.paletteCss(":host")}\n${layered(states)}`;
   }
 
   /** Hover and focus colours declared inside shadow roots. */
@@ -2014,10 +2043,8 @@ export class ThemeEngine {
     if (!this.state.tokens) {
       return;
     }
-    for (const [element, inspection] of this.inspections) {
-      if (onlyTokenDependent && !inspection.tokenDependent) {
-        continue;
-      }
+    const records = onlyTokenDependent ? this.inspections.flagged() : this.inspections;
+    for (const [element, inspection] of records) {
       if (!element.isConnected) {
         this.cleanupElement(element);
         this.inspections.delete(element);
@@ -2241,6 +2268,11 @@ export class ThemeEngine {
     for (const media of scope.querySelectorAll(MEDIA_SELECTOR)) {
       this.pendingMedia.add(media);
     }
+    for (const media of [scope, ...scope.querySelectorAll("img")]) {
+      if (media.localName === "img") {
+        this.artwork.add(media);
+      }
+    }
   }
 
   /** Finds picture containers, and restyles what was already themed in them. */
@@ -2332,10 +2364,54 @@ export class ThemeEngine {
    * Nero's own colours); (2) the rules go back on; (3) compute and write,
    * parents before children.
    */
+  /** Pictures are judged once the surfaces around them are all mapped. */
+  private scheduleArtwork(): void {
+    if (this.artworkTimer !== null) {
+      return;
+    }
+    this.artworkTimer = this.win.setTimeout(() => {
+      this.artworkTimer = null;
+      if (this.state.tokens?.scheme !== "dark" || !this.artwork.waiting) {
+        return;
+      }
+      if (this.queuedElements.size > 0) {
+        this.scheduleArtwork();
+        return;
+      }
+      this.artwork.check();
+    }, 60);
+  }
+
+  private behindArtwork(element: Element): { dark: boolean; authorLight: boolean } | null {
+    if (this.desiredRootValue !== SEMANTIC_VALUE || this.isInsideRegion(element)) {
+      return null;
+    }
+    let author: Rgb | null = null;
+    for (let node = parentElementOf(element); node && !author; node = parentElementOf(node)) {
+      const inspection = this.inspections.get(node);
+      author = inspection?.background ?? inspection?.backdrop?.color ?? null;
+    }
+    return {
+      dark: relativeLuminance(this.resolveParentSurface(element).color) < 0.2,
+      authorLight: relativeLuminance(author ?? this.getBodyAuthor().surface) > 0.5,
+    };
+  }
+
+  private markArtwork(element: Element): void {
+    const inspection = this.inspections.get(element);
+    if (inspection) {
+      this.styleInspectedElement(element, inspection);
+      return;
+    }
+    const token = this.artwork.tokenOf(element);
+    this.setMarks(element, token ? [token] : []);
+  }
+
   private processElements(elements: Iterable<Element>): void {
     if (!this.state.tokens) {
       return;
     }
+    this.scheduleArtwork();
     const batch: Element[] = [];
     for (const element of elements) {
       if (this.prepareElement(element)) {
@@ -2574,7 +2650,7 @@ export class ThemeEngine {
     // Marks on an element the engine has never inspected were copied with it
     // (cloneNode, a framework reusing rendered markup). Reading through them
     // would take Nero's mapped colours for the author's and map them twice.
-    if (element.hasAttribute(ELEMENT_ATTRIBUTE)) {
+    if (element.hasAttribute(ELEMENT_ATTRIBUTE) && !this.artwork.tokenOf(element)) {
       element.removeAttribute(ELEMENT_ATTRIBUTE);
     }
     return !isSkippedElement(element);
@@ -2669,7 +2745,21 @@ export class ThemeEngine {
         ? original("stroke", style.stroke, parentStyle?.stroke)
         : null;
     const blended = isBlended(samples);
+    // The page's own html / body gradients are removed by the document rules.
+    const gradient =
+      !blended &&
+      !keepBackground &&
+      !importantInline("background-image") &&
+      element !== this.doc.body &&
+      element !== this.doc.documentElement &&
+      isLightGradient(samples.backgroundImage) &&
+      !clipsToText(style)
+        ? samples.backgroundImage
+        : null;
     return {
+      gradient,
+      button: element.matches(BUTTON_SELECTOR),
+      field: element.matches(FIELD_SELECTOR),
       background:
         samples.iconMask || blended || keepBackground ? null : opaqueColor(samples.background),
       blended,
@@ -2989,8 +3079,12 @@ export class ThemeEngine {
     let surface = parentSurface;
 
     const background = inspection.background ?? this.stateSurfaces.get(element);
+    const filled =
+      background !== undefined &&
+      background !== null &&
+      isFilledColor(background, inspection.text ?? inspection.pinned ?? null, inspection.button);
     if (background) {
-      const entry = palette.surface(background);
+      const entry = filled ? palette.fill(background) : palette.surface(background);
       marks.push(entry.token);
       surface = { ref: `e${entry.id}`, color: entry.color };
       inspection.surface = surface;
@@ -3006,6 +3100,19 @@ export class ThemeEngine {
       inspection.surface = surface;
     } else {
       inspection.surface = null;
+    }
+    if (inspection.gradient && tokens.scheme === "dark") {
+      const entry = palette.gradient(inspection.gradient);
+      marks.push(entry.token);
+      // A see-through sheen leaves what is under it mostly showing.
+      const alpha = gradientAlpha(inspection.gradient);
+      if (alpha >= 0.82) {
+        surface = { ref: `e${entry.id}`, color: entry.color };
+      } else {
+        const color = mixRgb(surface.color, entry.color, alpha);
+        surface = { ref: fixedSurface(color), color };
+      }
+      inspection.surface = surface;
     }
 
     let mappedText: Rgb | null = null;
@@ -3059,13 +3166,20 @@ export class ThemeEngine {
     inspection.tokenDependent =
       surface.ref.startsWith("c") ||
       (inspection.samples.textShadow !== "" && inspection.samples.textShadow !== "none");
+    this.inspections.flag(element, inspection.tokenDependent);
     if (this.dropsLightShadow(inspection, mappedText, tokens)) {
       marks.push(NO_SHADOW_TOKEN);
     }
     if (inspection.samples.textFill && bearsText) {
       marks.push(FILL_TOKEN);
     }
-    this.borderMarks(inspection, surface.ref, marks);
+    // A field's edge is judged against what surrounds the field.
+    const edge = inspection.field
+      ? "control"
+      : filled && inspection.borders.every((side) => !side || rgbToCss(side) === css(background!))
+        ? "fill"
+        : "border";
+    this.borderMarks(inspection, inspection.field ? parentSurface.ref : surface.ref, marks, edge);
     this.pseudoMarks(inspection.pseudo.before, "q", surface.ref, marks);
     this.pseudoMarks(inspection.pseudo.after, "r", surface.ref, marks);
     if (inspection.fill) {
@@ -3080,6 +3194,13 @@ export class ThemeEngine {
       marks.push(palette.paint("k", inspection.stroke, surface.ref).token);
     }
 
+    if (inspection.samples.backgroundImage.includes("url(")) {
+      this.artwork.add(element);
+    }
+    const artwork = this.artwork.tokenOf(element);
+    if (artwork) {
+      marks.push(artwork);
+    }
     this.setMarks(element, inspection.keep ? [...marks, ...inspection.keep] : marks);
   }
 
@@ -3129,7 +3250,12 @@ export class ThemeEngine {
   }
 
   /** Border tokens: one for all four sides when they share a colour, else one per painted side. */
-  private borderMarks(inspection: InspectedElement, surface: SurfaceRef, marks: string[]): void {
+  private borderMarks(
+    inspection: InspectedElement,
+    surface: SurfaceRef,
+    marks: string[],
+    kind: "border" | "control" | "fill",
+  ): void {
     const painted = inspection.borders;
     const count = painted.filter((color) => color !== null).length;
     if (count === 0) {
@@ -3141,13 +3267,13 @@ export class ThemeEngine {
       first &&
       painted.every((color) => color !== null && rgbToCss(color) === rgbToCss(first))
     ) {
-      marks.push(this.palette.paint("ba", first, surface).token);
+      marks.push(this.palette.paint("ba", first, surface, kind).token);
       return;
     }
     BORDER_SIDES.forEach((side, index) => {
       const color = painted[index];
       if (color) {
-        marks.push(this.palette.paint(side.role, color, surface).token);
+        marks.push(this.palette.paint(side.role, color, surface, kind).token);
       }
     });
   }
@@ -3474,6 +3600,10 @@ export class ThemeEngine {
       this.queuedElements.delete(element);
       this.resampleQueue.delete(element);
       this.stateSurfaces.delete(element);
+      if (this.artwork.tokenOf(element)) {
+        this.cleanupElement(element);
+      }
+      this.artwork.forget(element);
       const inspection = this.inspections.get(element);
       if (inspection) {
         // The node may be re-inserted elsewhere (a move reports a removal and
@@ -3509,6 +3639,10 @@ export class ThemeEngine {
       this.cleanupElement(element);
     }
     this.inspections.clear();
+    for (const element of this.artwork.marked()) {
+      this.cleanupElement(element);
+    }
+    this.artwork.clear();
     this.queuedElements.clear();
     this.resampleQueue.clear();
     this.pendingMedia.clear();
@@ -3526,6 +3660,10 @@ export class ThemeEngine {
   }
 
   private cancelScheduledWork(): void {
+    if (this.artworkTimer !== null) {
+      this.win.clearTimeout(this.artworkTimer);
+      this.artworkTimer = null;
+    }
     if (this.batchHandle !== null) {
       this.win.cancelAnimationFrame(this.batchHandle);
       this.batchHandle = null;

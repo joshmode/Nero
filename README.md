@@ -149,9 +149,13 @@ explicitly selected grayscale effect.
   white page that is really there. Diagrams drawn in SVG get their labelled
   shapes darkened and their labels re-contrasted. Frames are themed by their
   own copy of Nero, following the top-level site's rule.
-- Gradients and images are not remapped; text over them is kept readable
-  instead (elements with a filling `url()` background image keep the author's
-  colours). A page whose `<body>` has its own background image keeps its
+- In Dark mode light gradients are darkened; other gradients, photographs and
+  images keep their colours, and text over them is kept readable instead
+  (elements with a filling `url()` background image keep the author's colours).
+  Black logos and icons on a transparent background are turned light where Nero
+  can read them without a request. It cannot read another site's: such a logo,
+  if the page calls it one and showed it on a light surface, gets a light
+  backing, and other unreadable black artwork stays as drawn. A page whose `<body>` has its own background image keeps its
   colours; a gradient there is replaced by Nero's page colour. Hover and focus
   highlights from style sheets the browser does not let Nero read (cross-origin
   ones, which would need a network fetch Nero never makes) are mapped as they
@@ -163,7 +167,7 @@ explicitly selected grayscale effect.
 - Restricted pages (`chrome://`, the Web Store) are not supported.
 - After an extension update, tabs that were open keep the previous version's
   script running quietly until they are reloaded; the new version takes over
-  the page without a reload. Anything 2.0.0 left behind is removed.
+  the page without a reload.
 - Rich-text editors: Nero never writes into editable content, so colours
   applied there are re-stated through the style sheet, keyed on the markup as it
   is. Two elements with the same tag, classes and inline style are treated alike.

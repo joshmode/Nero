@@ -127,8 +127,15 @@ function walk(
       const supports = rule as CSSSupportsRule;
       walk(supports.cssRules, [...wrappers, `@supports ${supports.conditionText}`], out, parents);
     } else if ("cssRules" in rule && (rule as CSSGroupingRule).cssRules) {
-      // @layer and similar grouping rules: their contents still apply.
-      walk((rule as CSSGroupingRule).cssRules, wrappers, out, parents);
+      const inner = (rule as CSSGroupingRule).cssRules;
+      if (rule.cssText.startsWith("@container")) {
+        const { conditionText } = rule as CSSConditionRule;
+        walk(inner, [...wrappers, `@container ${conditionText}`], out, parents);
+      } else if (rule.cssText.startsWith("@layer")) {
+        walk(inner, wrappers, out, parents);
+      }
+      // Anything else (@scope, @starting-style …) limits where or when its
+      // rules apply in a way a copy elsewhere cannot keep, so it is left out.
     } else if (parents && "style" in rule) {
       // Declarations inside a nested at-rule belong to the rule around it.
       collect((rule as CSSStyleRule).style, parents, wrappers, out);
@@ -145,13 +152,17 @@ export function collectSheetStateRules(sheet: CSSStyleSheet): StateRule[] | null
     return null;
   }
   const out: StateRule[] = [];
-  walk(rules, [], out);
+  // <style media="print"> and <link media="(max-width: 600px)">.
+  const media = sheet.media?.mediaText ?? "";
+  walk(rules, media && media !== "all" && media !== "screen" ? [`@media ${media}`] : [], out);
   return out;
 }
 
-/** The sheets of a document or shadow root, including ones scripts constructed. */
+/** The sheets in effect in a document or shadow root, including ones scripts constructed. */
 export function sheetsOf(root: Document | ShadowRoot): CSSStyleSheet[] {
-  return [...Array.from(root.styleSheets ?? []), ...(root.adoptedStyleSheets ?? [])];
+  return [...Array.from(root.styleSheets ?? []), ...(root.adoptedStyleSheets ?? [])].filter(
+    (sheet) => !sheet.disabled,
+  );
 }
 
 /** Collects state rules from every readable style sheet of the document. */

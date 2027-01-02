@@ -16,7 +16,8 @@ entirely on your device.
 - Leaves sites that already have a dark appearance alone, unless you choose otherwise.
 - Keyboard shortcuts: Alt+Shift+D (this site), Alt+Shift+P (pause everywhere); Option instead of Alt on a Mac.
 - Export and import your settings as a file.
-- Photos and other images, canvas graphics, and PDF pages shown in a viewer keep their own colours. Dark icons are lightened so they stay visible.
+- Photos, canvas graphics, and PDF pages shown in a viewer keep their own colours.
+- In Dark mode, black logos and icons are lightened or given a light backing where Nero can do so without fetching anything.
 
 **Privacy**
 

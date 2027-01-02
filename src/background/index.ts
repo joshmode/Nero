@@ -151,6 +151,10 @@ if (api) {
   // `location.ancestorOrigins` (Safari) ask here; the sender's tab URL is the
   // top-level document's URL.
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.type === "nero:ping") {
+      sendResponse({ ok: true });
+      return false;
+    }
     if (message?.type === "nero:get-top-host") {
       sendResponse({ hostname: hostnameFromUrl(sender.tab?.url) });
       return false;

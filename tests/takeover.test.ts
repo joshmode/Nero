@@ -11,53 +11,30 @@ afterEach(() => {
 });
 
 describe("removeLeftovers", () => {
-  it("clears Darkr 2.0.0 marks, including in shadow roots, and keeps the page's own", () => {
+  it("clears an earlier script's marks, including in shadow roots, and keeps the page's own", () => {
     const root = document.documentElement;
-    root.className = "page darkr-active darkr-semantic";
-    root.setAttribute("style", "--darkr-bg: #111; color: red;");
-    document.head.innerHTML = '<style id="darkr-theme-styles" data-darkr-ignore></style>';
-    document.body.innerHTML = `
-      <div id="a" data-darkr-surface style="--darkr-element-surface: #222; width: 1px"></div>
-      <p id="b" data-darkr-text style="--darkr-element-text: #eee">x</p>
-      <div id="host"></div>`;
+    root.setAttribute("data-nero", "semantic");
+    root.setAttribute("style", "--nero-bg: #111; color: red;");
+    document.head.innerHTML = '<style id="nero-theme-styles" data-nero-ignore></style>';
+    document.body.innerHTML = '<p id="a" class="x" data-nero="t4">x</p><div id="host"></div>';
     const host = document.getElementById("host")!;
-    host.setAttribute("data-darkr-shadow", "");
+    host.setAttribute("data-nero-shadow", "");
     const shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML =
-      "<style data-darkr-ignore data-darkr-shadow-style></style><i data-darkr-text></i>";
+      '<style data-nero-ignore data-nero-shadow-style></style><i data-nero="t1"></i>';
 
-    expect(removeLeftovers(document)).toBe(true);
-    expect(root.className).toBe("page");
+    removeLeftovers(document);
+    expect(root.hasAttribute("data-nero")).toBe(false);
     expect(root.getAttribute("style")).toBe("color: red;");
-    expect(document.getElementById("darkr-theme-styles")).toBeNull();
-    expect(document.getElementById("a")!.getAttribute("style")).toBe("width: 1px;");
-    expect(document.getElementById("b")!.hasAttribute("style")).toBe(false);
-    expect(document.body.innerHTML).not.toContain("data-darkr");
+    expect(document.getElementById("nero-theme-styles")).toBeNull();
+    expect(document.body.innerHTML).toBe('<p id="a" class="x">x</p><div id="host"></div>');
     expect(shadow.innerHTML).toBe("<i></i>");
-  });
-
-  it("clears the current version's marks and reports them as not legacy", () => {
-    document.documentElement.setAttribute("data-nero", "semantic");
-    document.body.innerHTML = '<p data-nero="t4">x</p>';
-    expect(removeLeftovers(document)).toBe(false);
-    expect(document.documentElement.hasAttribute("data-nero")).toBe(false);
-    expect(document.body.innerHTML).toBe("<p>x</p>");
-  });
-
-  it("treats marks from a pre-rename Darkr build as legacy", () => {
-    document.documentElement.setAttribute("data-darkr", "semantic");
-    document.head.innerHTML = '<style id="darkr-theme-styles" data-darkr-ignore></style>';
-    document.body.innerHTML = '<p data-darkr="t4">x</p>';
-    expect(removeLeftovers(document)).toBe(true);
-    expect(document.documentElement.hasAttribute("data-darkr")).toBe(false);
-    expect(document.getElementById("darkr-theme-styles")).toBeNull();
-    expect(document.body.innerHTML).toBe("<p>x</p>");
   });
 
   it("leaves an untouched page alone", () => {
     document.body.innerHTML = '<p class="x" style="color: red">x</p>';
     const before = document.documentElement.outerHTML;
-    expect(removeLeftovers(document)).toBe(false);
+    removeLeftovers(document);
     expect(document.documentElement.outerHTML).toBe(before);
   });
 });

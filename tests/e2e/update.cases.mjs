@@ -3,8 +3,7 @@
 // Each case runs its own browser with remote debugging, because the update is
 // performed with CDP `Extensions.loadUnpacked` on the same directory.
 import { chromium } from "playwright";
-import { execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,9 +12,6 @@ import { assert, contrastAgainstAncestor, env, poll, test } from "./harness.mjs"
 
 const root = process.cwd();
 const currentBuild = join(root, "dist/chrome-extension");
-/** The released 2.0.0 sources (the version users update from). */
-const RELEASED = "ab7127f";
-
 const freePort = () =>
   new Promise((done) => {
     const server = createServer();
@@ -24,33 +20,6 @@ const freePort = () =>
       server.close(() => done(port));
     });
   });
-
-function hasCommit(commit) {
-  try {
-    execFileSync("git", ["cat-file", "-e", `${commit}^{commit}`], { cwd: root, stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Build the released version's sources into `output`. */
-async function buildReleased(work, output) {
-  const source = join(work, "released-source");
-  await mkdir(source, { recursive: true });
-  const archive = execFileSync("git", ["archive", RELEASED], {
-    cwd: root,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  execFileSync("tar", ["-x", "-C", source], { input: archive });
-  await symlink(join(root, "node_modules"), join(source, "node_modules"), "dir");
-  execFileSync("node", ["build.mjs"], {
-    cwd: source,
-    // The released build script predates the rename and reads DARKR_OUT.
-    env: { ...process.env, DARKR_OUT: output },
-    stdio: "ignore",
-  });
-}
 
 async function replaceContents(directory, from, version) {
   for (const name of await readdir(directory)) {
@@ -71,14 +40,13 @@ const bumped = (version) => {
   return parts.join(".");
 };
 
-async function updateCase({ from, version }) {
+async function updateCase({ version }) {
   const work = await mkdtemp(join(tmpdir(), "nero-update-"));
   const extension = join(work, "extension");
   let context;
   let debug;
   try {
-    if (from === "released") await buildReleased(work, extension);
-    else await cp(currentBuild, extension, { recursive: true });
+    await cp(currentBuild, extension, { recursive: true });
     const port = await freePort();
     context = await chromium.launchPersistentContext(join(work, "profile"), {
       channel: "chromium",
@@ -143,16 +111,10 @@ async function updateCase({ from, version }) {
       styles: document.querySelectorAll("#nero-theme-styles").length,
       unmarked: [...document.querySelectorAll(".card")].filter((c) => !c.hasAttribute("data-nero"))
         .length,
-      legacy: document.querySelectorAll(
-        "[data-darkr], [data-darkr-surface], [data-darkr-text], [data-darkr-border], [style*='--darkr-element'], #darkr-theme-styles",
-      ).length,
-      rootClass: document.documentElement.className,
       card: getComputedStyle(document.querySelector(".card")).backgroundColor,
     }));
     assert.equal(state.styles, 1, "exactly one Nero style sheet");
     assert.equal(state.unmarked, 0, "every card is still themed");
-    assert.equal(state.legacy, 0, "nothing left over from the old version");
-    assert.equal(state.rootClass, "", "no classes left on the root");
     assert.notEqual(state.card, "rgb(250, 250, 250)");
     for (const selector of [".card:nth-child(1) p", ".card:nth-child(150) p"]) {
       const ratio = await contrastAgainstAncestor(page, selector, ".card");
@@ -168,13 +130,7 @@ async function updateCase({ from, version }) {
 }
 
 test("[R-01] updating to the same version leaves the open tab themed", () =>
-  updateCase({ from: "current", version: "same" }));
+  updateCase({ version: "same" }));
 
 test("[R-01] updating to a newer version leaves the open tab themed", () =>
-  updateCase({ from: "current", version: "bumped" }));
-
-test(
-  "[R-01] updating from 2.0.0 cleans up its leftovers and themes the open tab",
-  { skip: hasCommit(RELEASED) ? false : `commit ${RELEASED} is not in this clone` },
-  () => updateCase({ from: "released", version: "same" }),
-);
+  updateCase({ version: "bumped" }));

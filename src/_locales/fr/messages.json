@@ -312,7 +312,7 @@
     "description": "UI text on the options page."
   },
   "optionsDefaultsApplyToSites": {
-    "message": "Les valeurs par défaut s'appliquent aux sites sans règle enregistrée. Les valeurs sont des pourcentages ; la chaleur est un réglage visuel, pas une réduction mesurée de la lumière bleue.",
+    "message": "Les valeurs par défaut s'appliquent aux sites sans règle enregistrée. La chaleur est un réglage visuel, pas une réduction mesurée de la lumière bleue.",
     "description": "UI text on the options page."
   },
   "optionsPerSitePreferences": {

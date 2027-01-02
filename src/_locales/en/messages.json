@@ -312,7 +312,7 @@
     "description": "UI text on the options page."
   },
   "optionsDefaultsApplyToSites": {
-    "message": "Defaults apply to sites without a saved site override. Values are percentages; Warmth is a visual adjustment, not a measured reduction in screen blue light.",
+    "message": "Defaults apply to sites without a saved site override. Warmth is a visual adjustment, not a measured reduction in screen blue light.",
     "description": "UI text on the options page."
   },
   "optionsPerSitePreferences": {

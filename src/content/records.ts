@@ -7,6 +7,8 @@
 export class ElementRecords<T> {
   private values = new WeakMap<Element, T>();
   private list = new Set<WeakRef<Element>>();
+  /** A subset of `list`, so a few records can be walked without walking all. */
+  private marked = new Set<WeakRef<Element>>();
 
   get(element: Element): T | undefined {
     return this.values.get(element);
@@ -30,6 +32,7 @@ export class ElementRecords<T> {
     const ref = this.lookup(element);
     if (ref) {
       this.list.delete(ref);
+      this.marked.delete(ref);
       this.forget(element);
     }
     return this.values.delete(element);
@@ -38,7 +41,43 @@ export class ElementRecords<T> {
   clear(): void {
     this.values = new WeakMap();
     this.list.clear();
+    this.marked.clear();
     this.reverse = new WeakMap();
+  }
+
+  flag(element: Element, on: boolean): void {
+    const ref = this.lookup(element);
+    if (ref) {
+      if (on) {
+        this.marked.add(ref);
+      } else {
+        this.marked.delete(ref);
+      }
+    }
+  }
+
+  *flagged(): IterableIterator<[Element, T]> {
+    for (const ref of [...this.marked]) {
+      const element = ref.deref();
+      const value = element === undefined ? undefined : this.values.get(element);
+      if (element === undefined || value === undefined) {
+        this.marked.delete(ref);
+        continue;
+      }
+      yield [element, value];
+    }
+  }
+
+  /** Whether there are no records, without counting them. */
+  get empty(): boolean {
+    for (const ref of this.list) {
+      const element = ref.deref();
+      if (element !== undefined && this.values.has(element)) {
+        return false;
+      }
+      this.list.delete(ref);
+    }
+    return true;
   }
 
   /** Number of live records. Dead references are dropped while counting. */

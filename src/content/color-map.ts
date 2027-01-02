@@ -1,5 +1,7 @@
 import {
+  colorAtLuminance,
   colorForContrast,
+  contrastRatio,
   ensureContrast,
   isPainted,
   mixRgb,
@@ -118,6 +120,97 @@ export function mapSurfaceColor(original: Rgba, tokens: ThemeTokens): string {
       ? tintedDarkSurface(original, tokens)
       : tintedLightSurface(original, tokens);
   return rgbToCss(mapped);
+}
+
+/** Every colour in a computed value; computed styles keep oklch(), lab(), color() … as written. */
+const COLOR_IN_VALUE = /\b(?:rgba?|oklab|oklch|lab|lch|color)\([^()]*\)/g;
+
+export function colorsIn(value: string): Rgba[] {
+  return (value.match(COLOR_IN_VALUE) ?? [])
+    .map((color) => parseCssColor(color))
+    .filter((color): color is Rgba => color !== null);
+}
+
+/**
+ * Whether an author background is the body of a button, badge or banner, not a
+ * tint behind reading text: the author put a light label on a coloured fill, or
+ * it is a control with a fill of its own. Such a fill has to stay recognisable
+ * on a dark page; darkened like a panel it disappears into the card around it.
+ */
+export function isFilledColor(fill: Rgba, label: Rgba | null, isControl: boolean): boolean {
+  const { s, l } = rgbToHsl(fill);
+  const luminance = relativeLuminance(fill);
+  const lightLabel =
+    label !== null && relativeLuminance(label) >= 0.6 && contrastRatio(label, fill) >= 2;
+  if (isControl && lightLabel && luminance < 0.3) {
+    return true;
+  }
+  const saturated = s >= 0.45 && l >= 0.18 && l <= 0.7;
+  return saturated && (isControl || (lightLabel && luminance >= 0.07 && luminance <= 0.45));
+}
+
+/** The dark-theme colour of a filled control: its own hue, clear of the page, under light text. */
+export function mapFillColor(original: Rgba, tokens: ThemeTokens): string {
+  if (tokens.scheme !== "dark" || tokens.direction !== "light") {
+    return mapSurfaceColor(original, tokens);
+  }
+  const neutral = rgbToHsl(original).s < 0.14;
+  const apart = neutral ? 2 : 2.2;
+  // Bright enough to stand out from the page, dark enough for the label.
+  const most = (relativeLuminance(tokens.text) + 0.05) / 4.6 - 0.05;
+  const least = Math.min(most, apart * (relativeLuminance(tokens.background) + 0.05) - 0.05);
+  const luminance = Math.max(least, Math.min(most, relativeLuminance(original)));
+  return rgbToCss({ ...colorAtLuminance(original, luminance), a: 1 });
+}
+
+/** The edge of a text field: at least 3:1 against what is around it (WCAG 1.4.11). */
+export function mapControlBorderColor(original: Rgba, surface: Rgb, tokens: ThemeTokens): string {
+  if (!isPainted(original)) {
+    return "transparent";
+  }
+  const base = parseCssColor(mapBorderColor({ ...original, a: 1 }, surface, tokens));
+  return base ? rgbToCss({ ...ensureContrast(base, surface, 3.05), a: 1 }) : "transparent";
+}
+
+/** Gradients lighter than this glare on a dark page. */
+const LIGHT_GRADIENT = 0.55;
+const LONGEST_GRADIENT = 2000;
+
+/** A background that is only gradients, most of it light. Images are never rewritten. */
+export function isLightGradient(image: string): boolean {
+  if (
+    !image.includes("gradient(") ||
+    image.includes("url(") ||
+    image.includes("image-set(") ||
+    image.length > LONGEST_GRADIENT
+  ) {
+    return false;
+  }
+  const painted = colorsIn(image).filter(isPainted);
+  const weight = painted.reduce((sum, color) => sum + color.a, 0);
+  const light = painted.reduce((sum, color) => sum + relativeLuminance(color) * color.a, 0);
+  return weight > 0 && light / weight > LIGHT_GRADIENT;
+}
+
+/** The gradient with each stop mapped as a surface, and the colour text on it is judged against. */
+export function mapGradient(image: string, tokens: ThemeTokens): { image: string; color: Rgb } {
+  const stops: Rgb[] = [];
+  const mapped = image.replace(COLOR_IN_VALUE, (written) => {
+    const color = parseCssColor(written);
+    const surface =
+      color && isPainted(color) ? parseCssColor(mapSurfaceColor(color, tokens)) : null;
+    if (!color || !surface) {
+      return written;
+    }
+    stops.push(surface);
+    return rgbToCss({ ...surface, a: color.a });
+  });
+  const mean = (channel: keyof Rgb) =>
+    stops.reduce((sum, color) => sum + color[channel], 0) / Math.max(1, stops.length);
+  return {
+    image: mapped,
+    color: stops.length ? rgb(mean("r"), mean("g"), mean("b")) : tokens.background,
+  };
 }
 
 function textContrastTarget(original: Rgb, tokens: ThemeTokens): number {
