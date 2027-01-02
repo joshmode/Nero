@@ -1066,7 +1066,7 @@ export class ThemeEngine {
 
     if (isSemantic) {
       this.restyleExistingElements(wasSemantic && sameScheme);
-      if (this.inspections.size === 0) {
+      if (this.inspections.empty) {
         this.inspectInitialPage();
       }
     }
@@ -1448,7 +1448,7 @@ export class ThemeEngine {
       this.state.tokens &&
       !(this.state.nativeDark && !overrideNativeDark) &&
       config.mode !== "grayscale" &&
-      this.inspections.size > 0 &&
+      !this.inspections.empty &&
       !this.abandoned
     ) {
       // Geometry first, while the layout is still clean: reading the author's
@@ -2043,10 +2043,8 @@ export class ThemeEngine {
     if (!this.state.tokens) {
       return;
     }
-    for (const [element, inspection] of this.inspections) {
-      if (onlyTokenDependent && !inspection.tokenDependent) {
-        continue;
-      }
+    const records = onlyTokenDependent ? this.inspections.flagged() : this.inspections;
+    for (const [element, inspection] of records) {
       if (!element.isConnected) {
         this.cleanupElement(element);
         this.inspections.delete(element);
@@ -3168,6 +3166,7 @@ export class ThemeEngine {
     inspection.tokenDependent =
       surface.ref.startsWith("c") ||
       (inspection.samples.textShadow !== "" && inspection.samples.textShadow !== "none");
+    this.inspections.flag(element, inspection.tokenDependent);
     if (this.dropsLightShadow(inspection, mappedText, tokens)) {
       marks.push(NO_SHADOW_TOKEN);
     }

@@ -25,6 +25,24 @@ describe("ElementRecords", () => {
     expect(records.size).toBe(0);
   });
 
+  it("lists flagged records apart, and knows when it holds none", () => {
+    const records = new ElementRecords<number>();
+    const a = document.createElement("div");
+    const b = document.createElement("p");
+    expect(records.empty).toBe(true);
+    records.set(a, 1).set(b, 2);
+    expect(records.empty).toBe(false);
+    records.flag(b, true);
+    expect([...records.flagged()]).toEqual([[b, 2]]);
+    records.flag(b, false);
+    expect([...records.flagged()]).toEqual([]);
+    records.flag(a, true);
+    records.delete(a);
+    expect([...records.flagged()]).toEqual([]);
+    records.delete(b);
+    expect(records.empty).toBe(true);
+  });
+
   it("can be modified while iterating", () => {
     const records = new ElementRecords<number>();
     const elements = [1, 2, 3].map(() => document.createElement("i"));
