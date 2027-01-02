@@ -20,7 +20,13 @@ import {
   fixedSurface,
 } from "./palette";
 import type { ThemeConfig } from "../shared/types";
-import { opaqueColor, parseColorOrNull } from "./color-map";
+import {
+  colorsIn,
+  isFilledColor,
+  isLightGradient,
+  opaqueColor,
+  parseColorOrNull,
+} from "./color-map";
 import {
   contrastRatio,
   isPainted,
@@ -192,6 +198,16 @@ const SKIP_SUBTREES = new Set([
   "MATH",
 ]);
 
+/** Elements whose background is what makes them a button. */
+const BUTTON_SELECTOR =
+  'button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"], a[class*="btn"], a[class*="button"]';
+/** Fields whose edge is what makes them findable. */
+const FIELD_SELECTOR =
+  'select, textarea, input:not([type="button"], [type="submit"], [type="reset"], [type="image"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"])';
+
+/** The label assumed on a hover fill whose rule does not set one. */
+const WHITE_LABEL: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+
 /** Controls whose text colour is not a text colour at all. */
 const NON_TEXT_CONTROL_SELECTOR = "progress, meter";
 /** Form controls have no text node of their own but still show text. */
@@ -199,6 +215,10 @@ const FORM_TEXT_CONTROL_SELECTOR = "input, textarea, select, option, optgroup";
 const SKIP_TEXT_INSIDE = ".monaco-editor, .CodeMirror, .cm-editor, .ace_editor";
 
 interface InspectedElement {
+  /** A light gradient this element paints, to be darkened stop by stop. */
+  gradient: string | null;
+  button: boolean;
+  field: boolean;
   /** Marks added after a hover or focus, kept across restyles. */
   keep?: string[];
   /** An inline `!important` text colour: no rule can outrank it. */
@@ -524,11 +544,10 @@ function hasBorderStyle(value: string): boolean {
   return value !== "none" && value !== "hidden";
 }
 
-/** Every colour in a computed value; computed styles keep oklch(), lab(), color() … as written. */
-function colorsIn(value: string): Rgba[] {
-  return (value.match(/\b(?:rgba?|oklab|oklch|lab|lch|color)\([^()]*\)/g) ?? [])
-    .map((color) => parseColorOrNull(color))
-    .filter((color): color is Rgba => color !== null);
+/** A gradient clipped to the letters is the text colour, not a surface. */
+function clipsToText(style: CSSStyleDeclaration): boolean {
+  const clip = `${style.backgroundClip ?? ""} ${style.getPropertyValue("-webkit-background-clip")}`;
+  return clip.includes("text");
 }
 
 /** Mean of the colour stops in a computed gradient `background-image`. */
@@ -547,6 +566,12 @@ function gradientColor(value: string, minimumAlpha = 0): Rgb | null {
   const mean = (channel: "r" | "g" | "b") =>
     stops.reduce((sum, color) => sum + color[channel], 0) / stops.length;
   return { r: mean("r"), g: mean("g"), b: mean("b") };
+}
+
+/** How much of what is behind a gradient it covers, on average. */
+function gradientAlpha(value: string): number {
+  const colors = colorsIn(value);
+  return colors.reduce((sum, color) => sum + color.a, 0) / Math.max(1, colors.length);
 }
 
 function isBlended(samples: InspectedElement["samples"]): boolean {
@@ -1668,7 +1693,10 @@ export class ThemeEngine {
     if (
       this.lifted ||
       this.desiredRootValue !== SEMANTIC_VALUE ||
-      (event.type !== "dragstart" && (!selection || selection.isCollapsed))
+      !selection ||
+      selection.isCollapsed ||
+      // Dragging a card, a link or a picture is not dragging the selection.
+      (event.type === "dragstart" && !selection.getRangeAt(0).intersectsNode(event.target as Node))
     ) {
       return;
     }
@@ -1933,7 +1961,12 @@ export class ThemeEngine {
     const body: string[] = [];
     let surface = PAGE_SURFACE;
     if (rule.background) {
-      const entry = this.palette.quiet("s", rule.background);
+      const filled = isFilledColor(
+        rule.background,
+        rule.text ?? WHITE_LABEL,
+        rule.selectors.some((selector) => /btn|button/i.test(selector)),
+      );
+      const entry = this.palette.quiet("s", rule.background, PAGE_SURFACE, filled);
       body.push(`${select(KEEP_SURFACE_TOKEN)} { background-color: ${entry.value} !important; }`);
       surface = `e${entry.id}`;
     }
@@ -2669,7 +2702,21 @@ export class ThemeEngine {
         ? original("stroke", style.stroke, parentStyle?.stroke)
         : null;
     const blended = isBlended(samples);
+    // The page's own html / body gradients are removed by the document rules.
+    const gradient =
+      !blended &&
+      !keepBackground &&
+      !importantInline("background-image") &&
+      element !== this.doc.body &&
+      element !== this.doc.documentElement &&
+      isLightGradient(samples.backgroundImage) &&
+      !clipsToText(style)
+        ? samples.backgroundImage
+        : null;
     return {
+      gradient,
+      button: element.matches(BUTTON_SELECTOR),
+      field: element.matches(FIELD_SELECTOR),
       background:
         samples.iconMask || blended || keepBackground ? null : opaqueColor(samples.background),
       blended,
@@ -2989,8 +3036,12 @@ export class ThemeEngine {
     let surface = parentSurface;
 
     const background = inspection.background ?? this.stateSurfaces.get(element);
+    const filled =
+      background !== undefined &&
+      background !== null &&
+      isFilledColor(background, inspection.text ?? inspection.pinned ?? null, inspection.button);
     if (background) {
-      const entry = palette.surface(background);
+      const entry = filled ? palette.fill(background) : palette.surface(background);
       marks.push(entry.token);
       surface = { ref: `e${entry.id}`, color: entry.color };
       inspection.surface = surface;
@@ -3006,6 +3057,19 @@ export class ThemeEngine {
       inspection.surface = surface;
     } else {
       inspection.surface = null;
+    }
+    if (inspection.gradient && tokens.scheme === "dark") {
+      const entry = palette.gradient(inspection.gradient);
+      marks.push(entry.token);
+      // A see-through sheen leaves what is under it mostly showing.
+      const alpha = gradientAlpha(inspection.gradient);
+      if (alpha >= 0.82) {
+        surface = { ref: `e${entry.id}`, color: entry.color };
+      } else {
+        const color = mixRgb(surface.color, entry.color, alpha);
+        surface = { ref: fixedSurface(color), color };
+      }
+      inspection.surface = surface;
     }
 
     let mappedText: Rgb | null = null;
@@ -3065,7 +3129,13 @@ export class ThemeEngine {
     if (inspection.samples.textFill && bearsText) {
       marks.push(FILL_TOKEN);
     }
-    this.borderMarks(inspection, surface.ref, marks);
+    // A field's edge is judged against what surrounds the field.
+    const edge = inspection.field
+      ? "control"
+      : filled && inspection.borders.every((side) => !side || rgbToCss(side) === css(background!))
+        ? "fill"
+        : "border";
+    this.borderMarks(inspection, inspection.field ? parentSurface.ref : surface.ref, marks, edge);
     this.pseudoMarks(inspection.pseudo.before, "q", surface.ref, marks);
     this.pseudoMarks(inspection.pseudo.after, "r", surface.ref, marks);
     if (inspection.fill) {
@@ -3129,7 +3199,12 @@ export class ThemeEngine {
   }
 
   /** Border tokens: one for all four sides when they share a colour, else one per painted side. */
-  private borderMarks(inspection: InspectedElement, surface: SurfaceRef, marks: string[]): void {
+  private borderMarks(
+    inspection: InspectedElement,
+    surface: SurfaceRef,
+    marks: string[],
+    kind: "border" | "control" | "fill",
+  ): void {
     const painted = inspection.borders;
     const count = painted.filter((color) => color !== null).length;
     if (count === 0) {
@@ -3141,13 +3216,13 @@ export class ThemeEngine {
       first &&
       painted.every((color) => color !== null && rgbToCss(color) === rgbToCss(first))
     ) {
-      marks.push(this.palette.paint("ba", first, surface).token);
+      marks.push(this.palette.paint("ba", first, surface, kind).token);
       return;
     }
     BORDER_SIDES.forEach((side, index) => {
       const color = painted[index];
       if (color) {
-        marks.push(this.palette.paint(side.role, color, surface).token);
+        marks.push(this.palette.paint(side.role, color, surface, kind).token);
       }
     });
   }

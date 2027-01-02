@@ -1,6 +1,14 @@
 import { type Rgb, type Rgba, rgbToCss } from "../shared/color";
 import type { ThemeTokens } from "../shared/theme";
-import { mapBorderColor, mapSurfaceColor, mapTextColor, parseColorOrNull } from "./color-map";
+import {
+  mapBorderColor,
+  mapControlBorderColor,
+  mapFillColor,
+  mapGradient,
+  mapSurfaceColor,
+  mapTextColor,
+  parseColorOrNull,
+} from "./color-map";
 
 /**
  * Themed colours are shared. Instead of writing a custom property onto every
@@ -12,6 +20,8 @@ import { mapBorderColor, mapSurfaceColor, mapTextColor, parseColorOrNull } from 
  */
 export type PaletteRole =
   | "s"
+  // A gradient background, rewritten stop by stop.
+  | "g"
   | "t"
   // Text painted over an inline `!important` colour.
   | "tf"
@@ -40,13 +50,24 @@ export type PaletteRole =
 export type SurfaceRef = string;
 export const PAGE_SURFACE: SurfaceRef = "bg";
 
-type EntryKind = "surface" | "text" | "border" | "link" | "visited" | "authored";
+type EntryKind =
+  | "surface"
+  | "fill"
+  | "gradient"
+  | "text"
+  | "border"
+  | "control"
+  | "link"
+  | "visited"
+  | "authored";
 
 export interface PaletteEntry {
   readonly id: number;
   readonly role: PaletteRole;
   readonly kind: EntryKind;
   readonly original: Rgba | null;
+  /** The author's gradient, for gradient entries. */
+  readonly image?: string;
   readonly surface: SurfaceRef;
   /** CSS colour currently produced for this entry. */
   value: string;
@@ -65,6 +86,7 @@ export const MAX_PALETTE_ENTRIES = 1500;
 
 const PROPERTY: Record<PaletteRole, string> = {
   s: "background-color",
+  g: "background-image",
   t: "color",
   tf: "-webkit-text-fill-color",
   ba: "border-color",
@@ -160,18 +182,38 @@ export class Palette {
     return this.get(role, "surface", original, PAGE_SURFACE);
   }
 
+  /** The background of a button or badge, which keeps its hue (see isFilledColor). */
+  fill(original: Rgba): PaletteEntry {
+    return this.get("s", "fill", original, PAGE_SURFACE);
+  }
+
+  gradient(image: string): PaletteEntry {
+    return this.get("g", "gradient", null, PAGE_SURFACE, false, image);
+  }
+
   paint(
-    role: Exclude<PaletteRole, "s">,
+    role: Exclude<PaletteRole, "s" | "g">,
     original: Rgba,
     surface: SurfaceRef,
-    kind: "text" | "border" = TEXT_ROLES.has(role) ? "text" : "border",
+    kind: "text" | "border" | "control" | "fill" = TEXT_ROLES.has(role) ? "text" : "border",
   ): PaletteEntry {
     return this.get(role, kind, original, surface);
   }
 
   /** A colour for a state rule: tracked and recomputed like any entry, but with no attribute rule. */
-  quiet(role: PaletteRole, original: Rgba, surface: SurfaceRef = PAGE_SURFACE): PaletteEntry {
-    const kind = role === "s" ? "surface" : TEXT_ROLES.has(role) ? "text" : "border";
+  quiet(
+    role: PaletteRole,
+    original: Rgba,
+    surface: SurfaceRef = PAGE_SURFACE,
+    filled = false,
+  ): PaletteEntry {
+    const kind = filled
+      ? "fill"
+      : role === "s"
+        ? "surface"
+        : TEXT_ROLES.has(role)
+          ? "text"
+          : "border";
     return this.get(role, kind, original, surface, true);
   }
 
@@ -188,7 +230,9 @@ export class Palette {
   /** Whether `color` is a surface colour of this palette, not one of the page's. */
   paints(color: Rgba): boolean {
     const value = rgbToCss(color);
-    return this.entries.some((entry) => entry.kind === "surface" && entry.value === value);
+    return this.entries.some(
+      (entry) => (entry.kind === "surface" || entry.kind === "fill") && entry.value === value,
+    );
   }
 
   /** CSS rules for every entry, each prefixed with `scope` (a selector ending before the attribute). */
@@ -208,13 +252,15 @@ export class Palette {
     original: Rgba | null,
     surface: SurfaceRef,
     silent = false,
+    image?: string,
   ): PaletteEntry {
-    let key = `${silent ? "q" : ""}${role}|${kind}|${original ? rgbToCss(original) : ""}|${surface}`;
+    const source = image ?? (original ? rgbToCss(original) : "");
+    let key = `${silent ? "q" : ""}${role}|${kind}|${source}|${surface}`;
     const known = this.byKey.get(key);
     if (known) {
       return known;
     }
-    const overflow = this.entries.length >= MAX_PALETTE_ENTRIES && original !== null;
+    const overflow = this.entries.length >= MAX_PALETTE_ENTRIES && source !== "";
     if (overflow) {
       key = `${silent ? "q" : ""}${role}|${kind}|overflow`;
       const shared = this.byKey.get(key);
@@ -228,6 +274,7 @@ export class Palette {
       role,
       kind,
       original,
+      ...(image === undefined ? {} : { image }),
       surface,
       value: "transparent",
       color: { r: 0, g: 0, b: 0 },
@@ -255,21 +302,33 @@ export class Palette {
     } else if (entry.kind === "visited") {
       value = rgbToCss(tokens.visited);
     } else if (entry.overflow) {
-      value = rgbToCss(
-        entry.kind === "surface"
-          ? tokens.background
-          : entry.kind === "border"
-            ? tokens.border
-            : tokens.text,
-      );
+      value =
+        entry.kind === "gradient"
+          ? "none"
+          : rgbToCss(
+              entry.kind === "surface" || entry.kind === "fill"
+                ? tokens.background
+                : entry.kind === "border" || entry.kind === "control"
+                  ? tokens.border
+                  : tokens.text,
+            );
+    } else if (entry.image !== undefined) {
+      const mapped = mapGradient(entry.image, tokens);
+      entry.value = tokens.scheme === "dark" ? mapped.image : entry.image;
+      entry.color = mapped.color;
+      return;
     } else if (!entry.original) {
       value = "transparent";
     } else if (entry.kind === "authored") {
       value = rgbToCss(entry.original);
     } else if (entry.kind === "surface") {
       value = mapSurfaceColor(entry.original, tokens);
+    } else if (entry.kind === "fill") {
+      value = mapFillColor(entry.original, tokens);
     } else if (entry.kind === "border") {
       value = mapBorderColor(entry.original, this.surfaceColor(entry.surface), tokens);
+    } else if (entry.kind === "control") {
+      value = mapControlBorderColor(entry.original, this.surfaceColor(entry.surface), tokens);
     } else {
       value = mapTextColor(entry.original, this.surfaceColor(entry.surface), tokens);
     }

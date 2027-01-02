@@ -70,6 +70,27 @@ describe("ThemeEngine", () => {
     expect(hasRole(document.getElementById("card")!, "s")).toBe(true);
   });
 
+  it("keeps the theme while something is dragged that is not selected text", () => {
+    loadFixture("article");
+    engine.apply(config({ mode: "dark" }));
+    engine.flush();
+    const root = document.documentElement;
+    const link = document.getElementById("link")!;
+    link.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    expect(root.getAttribute("data-nero")).toBe("semantic");
+    // A selection elsewhere on the page is not what is being dragged.
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById("text")!);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    link.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    expect(root.getAttribute("data-nero")).toBe("semantic");
+    document
+      .getElementById("text")!
+      .firstChild!.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    expect(root.hasAttribute("data-nero")).toBe(false);
+  });
+
   it("is idempotent and removes every injected attribute and style", () => {
     loadFixture("article");
     engine.apply(config({ mode: "dark" }));
